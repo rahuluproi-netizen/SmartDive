@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name" translatable="false">Smart Dive</string>
+    <string name="controls_name">Smart Dive Controls</string>
+    <string name="widget_name">Start Smart Dive</string>
+    <string name="widget_description">Start a Smart Dive voice session.</string>
+    <string name="tile_active">Active</string>
+    <string name="tile_inactive">Inactive</string>
+    <string name="connecting">Connecting...</string>
+    <string name="voice_greeting">Smart Dive is listening</string>
+    <string name="working">Working</string>
+    <string name="access">During a session you start, Smart Dive reads the focused window so Gemini Live (using your own free API key) can tap, swipe and edit text on your behalf. Password fields, permission dialogs and the package installer are blocked. Return to Smart Dive, use the Quick Settings tile, or tap the session notification to stop control. Sessions end automatically after 60 minutes.</string>
+    <string name="session_active">Smart Dive is active</string>
+    <string name="stop_session">Stop Smart Dive</string>
+    <string name="pill_timeout">Max session length hit</string>
+</resources>

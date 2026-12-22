@@ -1,0 +1,21 @@
+<resources>
+    <style name="InstantPopupMenu" parent="android:style/Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/menu_panel</item>
+        <item name="android:popupElevation">0dp</item>
+        <item name="android:popupAnimationStyle">@empty</item>
+        <item name="android:popupEnterTransition">@empty</item>
+        <item name="android:popupExitTransition">@empty</item>
+    </style>
+    <style name="OptionsDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_panel</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+    </style>
+    <style name="App" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0D0D0D</item>
+        <item name="android:colorAccent">@color/smartdive_accent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:alertDialogTheme">@style/OptionsDialog</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>
