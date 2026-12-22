@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.1-public — overlay permission fix
+
+- Fixed "Display over other apps": the manifest was missing
+  `SYSTEM_ALERT_WINDOW`, so Android did not list Smart Dive on the
+  overlay-permission screen and the permission could never be granted.
+  Declared now; the checklist row already deep-links to Smart Dive's own
+  overlay page (`ACTION_MANAGE_OVERLAY_PERMISSION` + package Uri).
+
 ## v0.8.0-public — first public release
 
 - Smart Dive: install, paste a free Gemini API key, allow permissions,

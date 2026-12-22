@@ -80,7 +80,7 @@ See [SECURITY.md](SECURITY.md) for reporting vulnerabilities or key-handling det
   environment for release signing; otherwise a debug keystore is used.
 - **Unit tests:** `bash run-tests.sh` (`kotlinc` + JUnit).
 
-Package: `inc.fun.smartdive.app`, version `0.8.0-public` (versionCode `20`).
+Package: `inc.fun.smartdive.app`, version `0.8.1-public` (versionCode `21`).
 
 ## Contributing
 

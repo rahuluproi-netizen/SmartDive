@@ -33,8 +33,8 @@ sed 's|<manifest |<manifest package="inc.fun.joyride" |' \
   --java "$GEN" \
   --min-sdk-version 33 \
   --target-sdk-version 37 \
-  --version-code 20 \
-  --version-name 0.8.0-public \
+  --version-code 21 \
+  --version-name 0.8.1-public \
   "$BUILD/resources.zip"
 mkdir -p "$GEN/inc/fun/joyride"
 cat > "$GEN/inc/fun/joyride/BuildConfig.java" <<'EOF'
@@ -43,8 +43,8 @@ public final class BuildConfig {
   public static final boolean DEBUG = true;
   public static final String APPLICATION_ID = "inc.fun.smartdive.app";
   public static final String BUILD_TYPE = "public";
-  public static final int VERSION_CODE = 20;
-  public static final String VERSION_NAME = "0.8.0-public";
+  public static final int VERSION_CODE = 21;
+  public static final String VERSION_NAME = "0.8.1-public";
 }
 EOF
 find "$GEN" -name '*.java' > "$BUILD/java-sources.txt"

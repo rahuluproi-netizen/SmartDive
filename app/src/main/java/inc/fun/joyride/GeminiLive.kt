@@ -264,7 +264,7 @@ internal object GeminiLive {
             "Upgrade: websocket\r\nConnection: Upgrade\r\n" +
             "Sec-WebSocket-Key: $wsKey\r\nSec-WebSocket-Version: 13\r\n" +
             "x-goog-api-key: $key\r\n" +
-            "User-Agent: SmartDive/0.8.0-public\r\n\r\n"
+            "User-Agent: SmartDive/0.8.1-public\r\n\r\n"
         output.write(handshake.toByteArray(StandardCharsets.UTF_8))
         output.flush()
         val headers = readHeaders(input)

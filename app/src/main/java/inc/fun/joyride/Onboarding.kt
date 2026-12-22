@@ -150,7 +150,7 @@ internal object GeminiKeyValidator {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 setRequestProperty("x-goog-api-key", key)
-                setRequestProperty("User-Agent", "SmartDive/0.8.0-public")
+                setRequestProperty("User-Agent", "SmartDive/0.8.1-public")
                 setRequestProperty("Accept", "application/json")
             }
             val status = connection.responseCode
