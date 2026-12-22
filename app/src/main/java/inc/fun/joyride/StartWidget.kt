@@ -24,6 +24,7 @@ class StartWidget : AppWidgetProvider() {
         internal fun views(context: Context, live: Boolean = ClaudeForeground.active != null): RemoteViews {
             val start = Intent(context, MainActivity::class.java)
                 .putExtra("autostart", !live)
+                .putExtra("push_to_talk", !live)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val pending = PendingIntent.getActivity(
                 context, 0, start,

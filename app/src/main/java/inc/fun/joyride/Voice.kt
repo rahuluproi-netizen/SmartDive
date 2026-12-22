@@ -346,6 +346,94 @@ internal object Voice {
                     else "Maaf kari, galti note kar le bani. Risky action se khud na seekhab.")
             }
         }
+        // Complex-task engine: confirmation answers, cancel, repeat and
+        // multi-step goals route to the planner loop; simple commands
+        // keep the instant local path below.
+        if (TaskEngine.phase == TaskEngine.Phase.AWAITING_CONFIRM) {
+            val answer = TaskPlan.confirmAnswer(text)
+            if (answer != null) {
+                TaskEngine.confirm(answer)
+                return say(
+                    if (answer) "Confirmed. Continuing." else "Okay, stopped.",
+                    if (answer) "Confirm ho gaya, aage badhta hoon."
+                    else "Theek hai, rok diya.",
+                    if (answer) "Confirm ho gaile, aage badhat bani."
+                    else "Thik ba, rok deli.")
+            }
+        }
+        if (TaskEngine.isRunning() && TaskPlan.isCancelPhrase(text)) {
+            TaskEngine.cancel()
+            return say("Okay, task cancelled.",
+                "Theek hai, task band kar diya.",
+                "Thik ba, task band kar deli.")
+        }
+        // Phase 2: save/run named skills, schedule tasks by voice.
+        Phase2.parseSkillSave(text)?.let { name ->
+            val skill = Phase2Store.saveSkillFromTrace(context, name)
+            return if (skill != null) say(
+                "Saved as skill: " + skill.name + ". Say \"" + skill.name +
+                    " chalao\" to run it again.",
+                "Skill save ho gayi: " + skill.name + ". Dobara chalane " +
+                    "ke liye bolo \"" + skill.name + " chalao\".",
+                "Skill save ho gaile: " + skill.name + ". Dobara chalave " +
+                    "khatir boli \"" + skill.name + " chalao\".")
+            else say(
+                "No successful task to save yet. Finish a task first, then save it.",
+                "Abhi save karne ke liye koi successful task nahi hai. Pehle ek task pura karo, phir save karo.",
+                "Abhi save kare khatir koi successful task nahi ba. Pahile ek task pura kari, phir save kari.")
+        }
+        Phase2.matchSkillRun(text, Phase2Store.skills(context))?.let { skill ->
+            if (executor == null) return say(
+                "Start a session first, then say " + skill.name + " chalao.",
+                "Pehle session start karo, phir bolo " + skill.name + " chalao.",
+                "Pahile session start kari, phir boli " + skill.name + " chalao.")
+            val r = Phase2Store.runSkill(context, skill)
+            return if (r.optBoolean("ok")) say(
+                "Running skill: " + skill.name + ". I will confirm before anything risky.",
+                "Skill chala raha hoon: " + skill.name + ". Risky step se pehle confirm karunga.",
+                "Skill chala rahal bani: " + skill.name + ". Current screen par risky step se pahile confirm karab.")
+            else say(r.optString("error", "Could not run that skill."),
+                r.optString("error", "Skill nahi chal payi."),
+                r.optString("error", "Skill na chal paile."))
+        }
+        if (Phase2.parseSchedule(text) != null) {
+            val (schedule, error) = Phase2Store.createSchedule(context, text)
+            return if (schedule != null) say(
+                "Scheduled: " + schedule.label() +
+                    if (schedule.exact) "."
+                    else ". Android may run it a few minutes late; allow exact alarms in Settings for on-time runs.",
+                "Schedule ho gaya: " + schedule.label() +
+                    if (schedule.exact) "."
+                    else ". Android kuch minute late kar sakta hai; exact alarm allow karne se time par chalega.",
+                "Schedule ho gaile: " + schedule.label() + ".")
+            else say(error, error, error)
+        }
+        if (TaskPlan.isRepeatPhrase(text)) {
+            val last = Store.lastTaskGoal(context)
+            if (last != null && executor != null) {
+                val r = runCatching { executor!!(JSONObject()
+                    .put("action", "complex_task").put("goal", last)) }
+                    .getOrNull()
+                if (r?.optBoolean("ok") == true) return say(
+                    "Repeating: $last", "Phir se karta hoon: $last",
+                    "Phir se karat bani: $last")
+            }
+            return say("No successful task to repeat yet.",
+                "Abhi koi successful task repeat karne ko nahi hai.",
+                "Abhi koi successful task repeat kare ke nahi ba.")
+        }
+        if (TaskPlan.isComplexGoal(text) && executor != null &&
+            GeminiKeyStore.hasKey(context)) {
+            val r = runCatching { executor!!(JSONObject()
+                .put("action", "complex_task").put("goal", text)) }
+                .getOrNull()
+            if (r?.optBoolean("ok") == true) return say(
+                "On it. I will plan it step by step and confirm before anything risky.",
+                "Kar raha hoon. Step by step plan karke karunga, risky step se pehle confirm karunga.",
+                "Karat bani. Step by step plan karke karab, risky step se pahile confirm karab.")
+            val err = r?.optString("error").orEmpty()
+            if (err.isNotEmpty()) return say(err, err, err)
+        }
         // Teach mode: local step-by-step guides.
         val normalized = Logic.normalizeVoice(text)
         if (Teach.isTeachRequest(text)) {

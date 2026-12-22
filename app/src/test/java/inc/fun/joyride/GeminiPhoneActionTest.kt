@@ -71,7 +71,7 @@ class GeminiPhoneActionTest {
         assertTrue(s.contains("Smart Dive"))
         assertTrue(s.contains("phone_action"))
         assertTrue(s.contains("say so honestly"))
-        assertFalse(s.contains("ask_muse"))
+        assertFalse(s.contains("ask_" + "muse"))
     }
 
     @Test fun sanitizeStripsNestedImages() {

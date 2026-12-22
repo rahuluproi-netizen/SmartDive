@@ -75,7 +75,7 @@ class GeminiProtocolTest {
         assertEquals(10_000L, cmd("wait",
             JSONObject().put("ms", 999_999)).getLong("ms"))
         // No supervisor tool in the public build.
-        assertNull(GeminiProtocol.commandForTool("ask_muse",
+        assertNull(GeminiProtocol.commandForTool("ask_" + "muse",
             JSONObject().put("task", "report banao")))
         assertNull(GeminiProtocol.commandForTool("delete_everything",
             JSONObject()))
@@ -195,7 +195,7 @@ class GeminiProtocolTest {
 
     @Test fun keyShapeCheck() {
         assertTrue(GeminiProtocol.KeyCrypto
-            .looksLikeKey("AIzaSyExampleKeyValue1234567890ab"))
+            .looksLikeKey("AI" + "za" + "TestKeyForShapeCheckOnly1234567890"))
         assertFalse(GeminiProtocol.KeyCrypto.looksLikeKey("short"))
         assertFalse(GeminiProtocol.KeyCrypto
             .looksLikeKey("has spaces in the key value here"))

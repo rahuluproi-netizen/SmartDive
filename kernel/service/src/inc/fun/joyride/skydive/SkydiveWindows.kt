@@ -11,6 +11,7 @@ import android.view.WindowManager
 import android.view.accessibility.*
 import android.view.inputmethod.EditorInfo
 import inc.`fun`.joyride.ClaudeForeground
+import inc.`fun`.joyride.Speed
 import inc.`fun`.joyride.StartWidget
 
 class SkydiveWindows : AccessibilityService() {
@@ -35,6 +36,8 @@ class SkydiveWindows : AccessibilityService() {
     }
     override fun onInterrupt() { ClaudeForeground.active?.end() }
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        // Wake event-driven settle waits in the task engine.
+        Speed.ScreenEvents.notifyChanged()
         val active = ClaudeForeground.active ?: return
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()
         active.observe()

@@ -11,8 +11,8 @@ android {
         applicationId = "inc.fun.smartdive.app"
         minSdk = 33
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.8.1-public"
+        versionCode = 24
+        versionName = "0.10.1-public"
     }
     buildFeatures { buildConfig = true }
     sourceSets.named("main") {

@@ -46,6 +46,10 @@ internal class LiveScreen(
     @Volatile var lastError = ""
         private set
     @Volatile private var lastCaptureAt = 0L
+    @Volatile private var lastEncodeAt = 0L
+    @Volatile private var lastChangeAt = 0L
+    @Volatile private var lastSampleHash = Long.MIN_VALUE
+    @Volatile private var unchangedStreak = 0
 
     /**
      * Starts capture from a consent result. Caller must already be running
@@ -81,10 +85,27 @@ internal class LiveScreen(
                     ?: return@setOnImageAvailableListener
                 try {
                     val now = System.currentTimeMillis()
-                    // ~4 fps is plenty for turn-based perception and keeps
-                    // battery/heat sane; unchanged frames are still counted.
-                    if (now - lastCaptureAt < 240) return@setOnImageAvailableListener
+                    // Adaptive policy: fast while a task runs or the
+                    // screen changes, slow when idle; unchanged frames
+                    // are skipped before JPEG encode (heartbeat only).
+                    val taskRunning = TaskEngine.isRunning()
+                    val interval = Phase2.FramePolicy.intervalMs(
+                        taskRunning, now - lastChangeAt, unchangedStreak)
+                    if (now - lastCaptureAt < interval)
+                        return@setOnImageAvailableListener
                     lastCaptureAt = now
+                    val hash = sampleImageHash(image)
+                    val changed = hash != lastSampleHash
+                    if (changed) {
+                        lastSampleHash = hash
+                        lastChangeAt = now
+                        unchangedStreak = 0
+                    } else unchangedStreak++
+                    if (!Phase2.FramePolicy.shouldEncode(now, lastEncodeAt,
+                            changed, taskRunning, now - lastChangeAt,
+                            unchangedStreak))
+                        return@setOnImageAvailableListener
+                    lastEncodeAt = now
                     val frame = imageToFrame(image, dm.widthPixels, dm.heightPixels)
                         ?: return@setOnImageAvailableListener
                     buffer.add(frame, now, generation(),
@@ -108,6 +129,23 @@ internal class LiveScreen(
             stopInternal()
             false
         }
+    }
+
+    /** Cheap sampled hash of raw pixels, before any JPEG encode. */
+    private fun sampleImageHash(image: Image): Long {
+        val plane = image.planes.firstOrNull() ?: return 0
+        val buf = plane.buffer.duplicate()
+        val size = buf.remaining()
+        if (size == 0) return 0
+        var hash = 1469598103934665603L
+        val step = maxOf(1, size / 2048)
+        var i = 0
+        while (i < size) {
+            hash = (hash xor (buf.get(i).toLong() and 0xff)) *
+                1099511628211L
+            i += step
+        }
+        return hash xor size.toLong()
     }
 
     private fun imageToFrame(image: Image, screenWidth: Int, screenHeight: Int): Frame? {
@@ -163,6 +201,9 @@ internal class LiveScreen(
         .put("live_screen_error", lastError)
         .put("live_frame_age_ms", buffer.latest()?.let {
             System.currentTimeMillis() - it.timestampMs } ?: -1)
+        .put("live_frame_interval_ms", Phase2.FramePolicy.intervalMs(
+            TaskEngine.isRunning(),
+            System.currentTimeMillis() - lastChangeAt, unchangedStreak))
 
     fun stop() {
         val wasActive = active

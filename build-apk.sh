@@ -26,8 +26,8 @@ BUILD="$ROOT/build-manual"
 GEN="$BUILD/generated"
 CLASSES="$BUILD/classes"
 DEX="$BUILD/dex"
-VERSION_CODE=21
-VERSION_NAME="0.8.1-public"
+VERSION_CODE=24
+VERSION_NAME="0.10.1-public"
 PACKAGE="inc.fun.smartdive.app"
 
 rm -rf "$BUILD"

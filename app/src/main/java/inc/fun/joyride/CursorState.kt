@@ -78,10 +78,11 @@ internal object CursorBus {
     fun dockPoint(width: Int, height: Int, marginPx: Float): Pair<Float, Float> =
         clampPoint(width - marginPx, height * 0.42f, width, height)
 
-    /** Travel time grows with distance, bounded for a snappy glide. */
+    /** Travel time grows with distance; speed pass lowered the
+     *  floor/cap (was 220-420ms) — tap still lands on arrival. */
     fun travelFor(distancePx: Float, density: Float): Long {
         val dp = if (density > 0) distancePx / density else distancePx
-        return (180 + dp * 0.55f).toLong().coerceIn(220, 420)
+        return (90 + dp * 0.32f).toLong().coerceIn(90, 260)
     }
 
     fun distance(x1: Float, y1: Float, x2: Float, y2: Float): Float =

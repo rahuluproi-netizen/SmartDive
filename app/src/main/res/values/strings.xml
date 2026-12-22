@@ -12,4 +12,6 @@
     <string name="session_active">Smart Dive is active</string>
     <string name="stop_session">Stop Smart Dive</string>
     <string name="pill_timeout">Max session length hit</string>
+    <string name="shortcut_talk">Talk</string>
+    <string name="shortcut_talk_long">Push to talk</string>
 </resources>

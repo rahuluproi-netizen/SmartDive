@@ -264,6 +264,9 @@ class ClaudeForeground : Service() {
                 }).also { commands = it }
             Voice.executor = { command -> executor.execute(command) }
             GeminiLive.executor = { command -> executor.execute(command) }
+            TaskEngine.executor = { command -> executor.execute(command) }
+            TaskEngine.observeExecutor = { command ->
+                executor.executeObservation(command) }
             GeminiLive.frameProvider = { live?.latestFrame() }
             observe()
             if (liveData0 != null) {
@@ -378,6 +381,9 @@ class ClaudeForeground : Service() {
         runCatching { unregisterReceiver(locked) }
         live?.stop()
         live = null
+        TaskEngine.cancel("Session ended")
+        TaskEngine.executor = null
+        TaskEngine.observeExecutor = null
         Voice.executor = null
         Voice.stopListening()
         GeminiLive.stop()

@@ -66,6 +66,49 @@ internal object Store {
         }
     }
 
+    /** Planner (generateContent) model that last worked for this key. */
+    fun plannerModel(context: Context): String =
+        prefs(context).getString("planner_model", null)
+            ?.takeIf { it in TaskPlan.PLANNER_MODELS }
+            ?: TaskPlan.PLANNER_MODELS.first()
+
+    fun setPlannerModel(context: Context, model: String) {
+        if (model in TaskPlan.PLANNER_MODELS) {
+            prefs(context).edit().putString("planner_model", model).apply()
+        }
+    }
+
+    // ---- complex-task traces (goal + step titles only; no screen text,
+    // no typed content, no message bodies) ----
+    fun saveTaskTrace(context: Context, goal: String,
+                      stepTitles: List<String>, success: Boolean,
+                      appHints: List<String> = emptyList()) {
+        val all = taskTraces(context)
+        all.put(JSONObject()
+            .put("goal", goal.take(300))
+            .put("steps", JSONArray(stepTitles.map { it.take(120) }))
+            .put("apps", JSONArray(appHints.distinct()
+                .map { it.take(60) }))
+            .put("success", success)
+            .put("at", System.currentTimeMillis()))
+        while (all.length() > 30) all.remove(0)
+        prefs(context).edit().putString("task_traces", all.toString()).apply()
+    }
+
+    fun taskTraces(context: Context): JSONArray =
+        runCatching { JSONArray(prefs(context).getString("task_traces", "[]")) }
+            .getOrDefault(JSONArray())
+
+    fun lastTaskGoal(context: Context): String? {
+        val all = taskTraces(context)
+        for (i in all.length() - 1 downTo 0) {
+            val t = all.optJSONObject(i) ?: continue
+            if (t.optBoolean("success")) return t.optString("goal")
+                .takeIf { it.isNotBlank() }
+        }
+        return null
+    }
+
     // ---- memory ----
     private fun memoryEntries(context: Context): JSONArray =
         runCatching { JSONArray(prefs(context).getString("memory", "[]")) }

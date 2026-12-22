@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="push_to_talk"
+        android:enabled="true"
+        android:icon="@drawable/notification_cursor"
+        android:shortcutShortLabel="@string/shortcut_talk"
+        android:shortcutLongLabel="@string/shortcut_talk_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="inc.fun.smartdive.app"
+            android:targetClass="inc.fun.joyride.MainActivity">
+            <extra android:name="autostart" android:value="true"/>
+            <extra android:name="push_to_talk" android:value="true"/>
+        </intent>
+        <categories android:name="android.shortcut.conversation"/>
+    </shortcut>
+</shortcuts>

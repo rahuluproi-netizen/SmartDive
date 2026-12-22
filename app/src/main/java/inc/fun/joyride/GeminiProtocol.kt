@@ -102,6 +102,19 @@ internal object GeminiProtocol {
         If the user wants to send a message or email, open the right app,
         draft it on screen, and confirm with the user before anything is
         sent; never claim something was sent unless the screen shows it.
+        For multi-step goals (send a photo/message to someone, download
+        then share, change a deep setting, anything needing several
+        screens), call complex_task once with the full goal in the user's
+        words. The on-phone planner-executor-verifier engine will plan,
+        act step by step with the cursor, verify each step, recover once
+        by replanning, and pause for the user's confirmation before any
+        send/delete/pay step. Do not also run the same steps yourself.
+        Simple one-step commands keep using the direct tools.
+        Saved skills: "isko X naam se save karo" -> skill_save{name};
+        "X chalao" for a saved skill -> skill_run{name}; skill_list
+        lists them. Scheduled tasks: "kal 9 baje ...", "har raat 10
+        baje ..." -> schedule_create{phrase} with the user's full
+        words; schedule_list/schedule_cancel manage them.
         If they ask how to do something, teach step by step in their
         language, or use the teach action for app features.
         If they say a tap was wrong (galat tap, wahan nahi), call
@@ -294,6 +307,39 @@ internal object GeminiProtocol {
             listOf("direction")))
         .put(fn("flashlight", "Turn the torch/flashlight on or off.",
             mapOf("on" to ("BOOLEAN" to "true = on, false = off")), listOf("on")))
+        .put(fn("complex_task",
+            "Run a multi-step task on the phone with the planner-executor-" +
+                "verifier engine: it plans steps, acts with the cursor, " +
+                "verifies each step, replans once on failure, and asks " +
+                "the user before send/delete/pay steps. Use for goals " +
+                "needing several screens, e.g. send a photo to a contact, " +
+                "download then share, turn on a deep Settings option.",
+            mapOf("goal" to ("STRING" to
+                "Full goal in the user's own words")),
+            listOf("goal")))
+        .put(fn("skill_save",
+            "Save the last successful task as a named skill the user " +
+                "can re-run by voice. Use when they say save this as X / " +
+                "isko X naam se save karo.",
+            mapOf("name" to ("STRING" to "Skill name")),
+            listOf("name")))
+        .put(fn("skill_run",
+            "Run a saved skill by name; it re-plans on the current " +
+                "screen and confirms before risky steps.",
+            mapOf("name" to ("STRING" to "Skill name")),
+            listOf("name")))
+        .put(fn("skill_list", "List saved skills.", emptyMap()))
+        .put(fn("schedule_create",
+            "Schedule a task for later from the user's words, e.g. " +
+                "kal 9 baje WhatsApp kholo, har raat 10 baje brightness " +
+                "kam karo, tomorrow 9 am open Gmail.",
+            mapOf("phrase" to ("STRING" to
+                "Full scheduling phrase in the user's words")),
+            listOf("phrase")))
+        .put(fn("schedule_list", "List scheduled tasks.", emptyMap()))
+        .put(fn("schedule_cancel", "Cancel a scheduled task by id.",
+            mapOf("id" to ("STRING" to "Schedule id from schedule_list")),
+            listOf("id")))
         .put(fn("search_web", "Search the web for a query in the browser.",
             mapOf("query" to ("STRING" to "Search query")), listOf("query")))
 
@@ -302,8 +348,9 @@ internal object GeminiProtocol {
         "open_app", "observe_screen", "click_text", "tap", "type_text",
         "press_key", "scroll", "swipe", "wait", "memory_write",
         "memory_search", "phone_action", "volume", "brightness", "qs_tile",
-        "dismiss_notification", "shade_slider", "flashlight",
-        "search_web")
+        "dismiss_notification", "shade_slider", "flashlight", "complex_task",
+        "skill_save", "skill_run", "skill_list", "schedule_create",
+        "schedule_list", "schedule_cancel", "search_web")
 
     /** Dispatch actions phone_action may run (key provisioning excluded). */
     val PHONE_ACTIONS: Set<String> = setOf(
@@ -325,7 +372,11 @@ internal object GeminiProtocol {
         "voice_listen", "voice_stop", "status", "memory_write",
         "memory_read", "memory_search", "memory_list", "routine_save",
         "routine_run", "routine_list", "routine_delete",
-        "gemini_stop", "transcript", "voice_last")
+        "gemini_stop", "transcript", "voice_last", "complex_task",
+        "complex_task_cancel", "complex_task_confirm", "task_status",
+        "task_repeat", "element_index", "skill_save", "skill_run",
+        "skill_list", "schedule_create", "schedule_list",
+        "schedule_cancel", "app_map_status", "app_map_clear")
 
     /** Outcome of resolving one model tool call: a dispatch command, or
      *  a typed error result to send back so the model can correct itself.
@@ -523,6 +574,18 @@ internal object GeminiProtocol {
                 }
                 "search_web" -> cmd("search")
                     .put("query", reqString(a, "query"))
+                "complex_task" -> cmd("complex_task")
+                    .put("goal", reqString(a, "goal"))
+                "skill_save" -> cmd("skill_save")
+                    .put("name", reqString(a, "name"))
+                "skill_run" -> cmd("skill_run")
+                    .put("name", reqString(a, "name"))
+                "skill_list" -> cmd("skill_list")
+                "schedule_create" -> cmd("schedule_create")
+                    .put("phrase", reqString(a, "phrase"))
+                "schedule_list" -> cmd("schedule_list")
+                "schedule_cancel" -> cmd("schedule_cancel")
+                    .put("id", reqString(a, "id"))
                 "phone_action" -> phoneAction(a)
                 else -> return ToolResolution(null,
                     toolError("unknown_tool", "Unknown tool: $name"))

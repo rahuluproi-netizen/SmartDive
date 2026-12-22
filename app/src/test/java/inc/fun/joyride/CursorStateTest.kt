@@ -73,8 +73,8 @@ class CursorStateTest {
     @Test fun travelTimeBoundedAndDistanceAware() {
         val near = CursorBus.travelFor(10f, 2.625f)
         val far = CursorBus.travelFor(2000f, 2.625f)
-        assertTrue(near in 220..420)
-        assertTrue(far in 220..420)
+        assertTrue(near in 90..260)
+        assertTrue(far in 90..260)
         assertTrue(far > near)
     }
 

@@ -70,6 +70,7 @@ internal object GeminiLive {
     @Volatile private var out: OutputStream? = null
     @Volatile private var setupDone = false
     @Volatile private var resumptionHandle: String? = null
+    @Volatile private var resumptionHandleAt: Long = 0
     @Volatile private var goAway = false
     private var appContext: Context? = null
     private var worker: Thread? = null
@@ -139,7 +140,10 @@ internal object GeminiLive {
         model = Store.geminiModel(app)
         running = true
         goAway = false
-        resumptionHandle = null
+        // Warm resume: keep a fresh resumption handle across a
+        // stop/start so reconnect skips full context setup.
+        if (System.currentTimeMillis() - resumptionHandleAt >
+            10 * 60 * 1000L) resumptionHandle = null
         reconnectAttempts = 0
         throttle.reset()
         val gen = sessionGen.incrementAndGet()
@@ -234,9 +238,9 @@ internal object GeminiLive {
 
     private fun sleepBackoff(gen: Int) {
         val until = System.currentTimeMillis() +
-            minOf(500L * reconnectAttempts, 3000L)
+            minOf(250L * reconnectAttempts, 2000L)
         while (alive(gen) && System.currentTimeMillis() < until) {
-            runCatching { Thread.sleep(100) }
+            runCatching { Thread.sleep(50) }
         }
     }
 
@@ -264,7 +268,7 @@ internal object GeminiLive {
             "Upgrade: websocket\r\nConnection: Upgrade\r\n" +
             "Sec-WebSocket-Key: $wsKey\r\nSec-WebSocket-Version: 13\r\n" +
             "x-goog-api-key: $key\r\n" +
-            "User-Agent: SmartDive/0.8.1-public\r\n\r\n"
+            "User-Agent: SmartDive/0.10.1-public\r\n\r\n"
         output.write(handshake.toByteArray(StandardCharsets.UTF_8))
         output.flush()
         val headers = readHeaders(input)
@@ -395,7 +399,10 @@ internal object GeminiLive {
                     ?: return
                 val handle = update.optString("newHandle",
                     update.optString("new_handle", ""))
-                if (handle.isNotEmpty()) resumptionHandle = handle
+                if (handle.isNotEmpty()) {
+                    resumptionHandle = handle
+                    resumptionHandleAt = System.currentTimeMillis()
+                }
             }
             msg.has("goAway") -> {
                 // Server is about to drop us; reconnect with the handle.
@@ -723,7 +730,7 @@ internal object GeminiLive {
         val gen = sessionGen.get()
         frameThread = Thread({
             while (alive(gen) && setupDone) {
-                runCatching { Thread.sleep(250) }
+                runCatching { Thread.sleep(120) }
                 if (!alive(gen) || !setupDone) break
                 val frame = runCatching { frameProvider?.invoke() }
                     .getOrNull() ?: continue

@@ -32,6 +32,7 @@ class StartTile : TileService() {
     private fun launch() {
         val intent = Intent(this, MainActivity::class.java)
             .putExtra("autostart", true)
+            .putExtra("push_to_talk", true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= 34) {
             val pending = PendingIntent.getActivity(

@@ -288,6 +288,11 @@ class MainActivity : Activity() {
     private var permChecks = mutableMapOf<String, TextView>()
     private var permSummary: TextView? = null
     private var permStartBtn: TextView? = null
+    private var taskGoalField: EditText? = null
+    private var taskStatusView: TextView? = null
+    private var taskLogView: TextView? = null
+    private var taskConfirmRow: LinearLayout? = null
+    private var taskStopBtn: TextView? = null
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -304,6 +309,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashCapture.install(this)
+        Phase2Alarms.onDeviceReady(this)
         super.onCreate(savedInstanceState)
         Voice.screenOpener = { screen ->
             handler.post { openScreen(screen) }
@@ -312,6 +318,7 @@ class MainActivity : Activity() {
         playOpening()
         handleAutostart(intent)
         handleOpenScreen(intent)
+        handleRunGoal(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -319,6 +326,16 @@ class MainActivity : Activity() {
         setIntent(intent)
         handleAutostart(intent)
         handleOpenScreen(intent)
+        handleRunGoal(intent)
+    }
+
+    private fun handleRunGoal(intent: Intent?) {
+        val goal = intent?.getStringExtra("run_goal") ?: return
+        intent.removeExtra("run_goal")
+        if (TaskEngine.executor == null) {
+            ClaudeForeground.start(this, stay = true)
+            awaitSessionThen { startTaskNow(goal) }
+        } else startTaskNow(goal)
     }
 
     private fun handleOpenScreen(intent: Intent?) {
@@ -334,6 +351,10 @@ class MainActivity : Activity() {
             "settings" -> showSettings()
             "privacy" -> showPrivacy()
             "about" -> showAbout()
+            "tasks" -> showTasks()
+            "skills" -> showSkills()
+            "schedules" -> showSchedules()
+            "phase2settings" -> showPhase2Settings()
             "permissions" -> showPermissions(fromSetup = false)
             else -> showCurrent()
         }
@@ -601,6 +622,7 @@ class MainActivity : Activity() {
             topDp = 14f, gravity = Gravity.START)
         col.addFull(primaryButton("Continue") { showApiKey() }, topDp = 32f)
         crashCard(col)
+        taskCard(col)
         col.add(Ui.label(this,
             "Sessions end after 60 minutes. Password fields, permission " +
                 "dialogs and the installer stay blocked.",
@@ -941,6 +963,18 @@ class MainActivity : Activity() {
                 Motion.pressable(this)
                 setOnClickListener { openScreen(screen) }
             }
+        explore.addView(navRow("Task log",
+            "Complex tasks, steps and verification", "tasks"))
+        explore.addView(divider())
+        explore.addView(navRow("Skills",
+            "Saved tasks, run by name", "skills"))
+        explore.addView(divider())
+        explore.addView(navRow("Scheduled tasks",
+            "Kal 9 baje, har raat 10 baje", "schedules"))
+        explore.addView(divider())
+        explore.addView(navRow("Learned data & voice",
+            "App maps, push to talk, alarms", "phase2settings"))
+        explore.addView(divider())
         explore.addView(navRow("Learning & stats",
             "Mistakes, corrections, accuracy", "learning"))
         explore.addView(divider())
@@ -1038,6 +1072,437 @@ class MainActivity : Activity() {
             12.5f, Ui.FAINT, gravity = Gravity.CENTER), topDp = 20f)
         setContentView(screen(col))
         refresh()
+    }
+
+    // ---------- complex tasks ----------
+    private fun taskCard(col: LinearLayout) {
+        col.add(Ui.label(this, "COMPLEX TASK", 11.5f, Ui.FAINT, bold = true),
+            topDp = 28f, gravity = Gravity.START)
+        val c = card()
+        c.addView(Ui.label(this,
+            "Type a multi-step goal. Smart Dive plans it, acts step by " +
+                "step with the cursor, verifies each step, and asks " +
+                "before anything risky.", 13.5f, Ui.SUB))
+        taskGoalField = field(
+            "e.g. Settings me jaake battery percentage on karo")
+        c.addView(taskGoalField)
+        val run = primaryButton("Run task") { onRunTask() }
+        c.addView(run, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@MainActivity, 12f) })
+        taskStatusView = Ui.label(this, "", 14f, Ui.TEXT, bold = true)
+            .apply { setPadding(0, Ui.dp(this@MainActivity, 14f), 0, 0) }
+        c.addView(taskStatusView)
+        taskLogView = Ui.label(this, "", 12.5f, Ui.SUB).apply {
+            setPadding(0, Ui.dp(this@MainActivity, 8f), 0, 0)
+            setLineSpacing(0f, 1.3f)
+        }
+        c.addView(taskLogView)
+        taskConfirmRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@MainActivity, 12f) }
+        }
+        val yes = smallBtn("Confirm") { TaskEngine.confirm(true); refresh() }
+        yes.layoutParams = LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = Ui.dp(this@MainActivity, 8f) }
+        taskConfirmRow!!.addView(yes)
+        val no = smallBtn("Cancel step") {
+            TaskEngine.confirm(false); refresh() }
+        no.layoutParams = LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        taskConfirmRow!!.addView(no)
+        c.addView(taskConfirmRow)
+        taskStopBtn = smallBtn("Stop task") {
+            TaskEngine.cancel(); refresh() }
+        taskStopBtn!!.visibility = View.GONE
+        c.addView(taskStopBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@MainActivity, 10f) })
+        col.addFull(c, topDp = 10f)
+    }
+
+    private fun onRunTask() {
+        val goal = taskGoalField?.text?.toString()?.trim().orEmpty()
+        if (goal.isEmpty()) {
+            Toast.makeText(this, "Type a goal first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!GeminiKeyStore.hasKey(this) &&
+            Speed.fastPathPlan(goal) == null) {
+            Toast.makeText(this, "Add your Gemini API key in Settings first",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        if (TaskEngine.executor == null) {
+            ClaudeForeground.start(this, stay = true)
+            Toast.makeText(this, "Starting session, then the task",
+                Toast.LENGTH_SHORT).show()
+            awaitSessionThen { startTaskNow(goal) }
+        } else startTaskNow(goal)
+    }
+
+    /** Run [block] as soon as the session executor is wired
+     *  (polls every 50ms, ~3s ceiling) instead of a fixed 1500ms
+     *  task-start delay. On timeout the block still runs so the
+     *  existing error path reports honestly. */
+    private fun awaitSessionThen(attemptsLeft: Int = 60,
+                                 block: () -> Unit) {
+        if (TaskEngine.executor != null || attemptsLeft <= 0) {
+            block(); return
+        }
+        handler.postDelayed(
+            { awaitSessionThen(attemptsLeft - 1, block) }, 50)
+    }
+
+    private fun startTaskNow(goal: String) {
+        val r = TaskEngine.start(this, goal)
+        if (!r.optBoolean("ok")) {
+            Toast.makeText(this, r.optString("error", "Could not start task"),
+                Toast.LENGTH_LONG).show()
+        }
+        refresh()
+    }
+
+    // ---------- Phase 2: skills, schedules, learned data ----------
+
+    private fun runSkillUi(skill: Phase2.Skill) {
+        if (!GeminiKeyStore.hasKey(this) &&
+            Speed.fastPathPlan(skill.goal) == null) {
+            Toast.makeText(this, "Add your Gemini API key first",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        if (TaskEngine.executor == null) {
+            ClaudeForeground.start(this, stay = true)
+            Toast.makeText(this, "Starting session, then the skill",
+                Toast.LENGTH_SHORT).show()
+            awaitSessionThen {
+                val r = Phase2Store.runSkill(this, skill)
+                if (!r.optBoolean("ok")) Toast.makeText(this,
+                    r.optString("error", "Could not run skill"),
+                    Toast.LENGTH_LONG).show()
+                showHome()
+            }
+        } else {
+            val r = Phase2Store.runSkill(this, skill)
+            if (!r.optBoolean("ok")) Toast.makeText(this,
+                r.optString("error", "Could not run skill"),
+                Toast.LENGTH_LONG).show()
+            showHome()
+        }
+    }
+
+    private fun showSkills() {
+        currentScreen = "skills"
+        val col = column()
+        featureHeader(col, "Skills",
+            "Saved tasks you can re-run by name. A skill reuses its " +
+                "last successful plan after checking it still fits the " +
+                "current screen (no fixed tap positions), and re-plans " +
+                "when it does not — " +
+                "and risky steps still ask first. Say a name plus " +
+                "\"chalao\" to run one by voice.")
+        val renameField = field("New name (for Rename below)")
+        col.addFull(renameField, topDp = 16f)
+        val skills = Phase2Store.skills(this)
+        if (skills.isEmpty()) {
+            val c = card()
+            c.addView(Ui.label(this,
+                "No skills yet. Finish a complex task, then say " +
+                    "\"isko morning routine naam se save karo\" or save " +
+                    "it from the Task log.", 14f, Ui.SUB)
+                .apply { setLineSpacing(0f, 1.35f) })
+            col.addFull(c, topDp = 16f)
+        }
+        for (skill in skills) {
+            val c = card()
+            c.addView(Ui.label(this, skill.name, 16f, Ui.TEXT, bold = true))
+            c.addView(Ui.label(this,
+                skill.goal + "\n" + skill.stepTitles.size + " steps" +
+                    (if (skill.appHints.isNotEmpty())
+                        " · " + skill.appHints.joinToString(", ") else "") +
+                    " · run " + skill.runCount + " times",
+                13f, Ui.SUB).apply {
+                setPadding(0, Ui.dp(this@MainActivity, 6f), 0, 0)
+                setLineSpacing(0f, 1.35f)
+            })
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(this@MainActivity, 12f) }
+            }
+            fun rowBtn(text: String, onTap: () -> Unit): TextView =
+                smallBtn(text, onTap).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = Ui.dp(this@MainActivity, 8f) }
+                }
+            row.addView(rowBtn("Run") { runSkillUi(skill) })
+            row.addView(rowBtn("Rename") {
+                val newName = renameField.text.toString().trim()
+                if (newName.isEmpty()) {
+                    Toast.makeText(this, "Type the new name above first",
+                        Toast.LENGTH_SHORT).show()
+                } else if (Phase2Store.renameSkill(this, skill.name,
+                        newName)) {
+                    Toast.makeText(this, "Renamed", Toast.LENGTH_SHORT)
+                        .show()
+                    showSkills()
+                } else Toast.makeText(this,
+                    "That name is invalid or already used",
+                    Toast.LENGTH_LONG).show()
+            })
+            row.addView(smallBtn("Delete") {
+                Phase2Store.deleteSkill(this, skill.name)
+                Toast.makeText(this, "Skill deleted", Toast.LENGTH_SHORT)
+                    .show()
+                showSkills()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            c.addView(row)
+            col.addFull(c, topDp = 12f)
+        }
+        setContentView(screen(col))
+    }
+
+    private fun showSchedules() {
+        currentScreen = "schedules"
+        val col = column()
+        featureHeader(col, "Scheduled tasks",
+            "Say or type when and what, in Hinglish, Hindi or English. " +
+                "When the time comes you get a notification and the task " +
+                "runs through the same planner — send/delete/pay steps " +
+                "still wait for your confirmation, never auto-send.")
+        val c = card()
+        val phraseField = field(
+            "e.g. har raat 10 baje brightness kam karo")
+        c.addView(phraseField)
+        val add = primaryButton("Schedule") {
+            val phrase = phraseField.text.toString().trim()
+            if (phrase.isEmpty()) {
+                Toast.makeText(this, "Type a schedule first",
+                    Toast.LENGTH_SHORT).show()
+            } else {
+                val (schedule, error) =
+                    Phase2Store.createSchedule(this, phrase)
+                Toast.makeText(this,
+                    schedule?.let { "Scheduled: " + it.label() } ?: error,
+                    Toast.LENGTH_LONG).show()
+                if (schedule != null) showSchedules()
+            }
+        }
+        c.addView(add, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@MainActivity, 12f) })
+        if (!Phase2Alarms.canExact(this)) {
+            c.addView(Ui.label(this,
+                "Exact alarms are not allowed for this app, so Android " +
+                    "may run scheduled tasks a few minutes late. Allow " +
+                    "exact alarms for on-time runs.", 13f, Ui.AMBER)
+                .apply {
+                    setPadding(0, Ui.dp(this@MainActivity, 12f), 0, 0)
+                    setLineSpacing(0f, 1.35f)
+                })
+            val exactBtn = smallBtn("Allow exact alarms") {
+                runCatching {
+                    startActivity(Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:$packageName")))
+                }
+            }
+            c.addView(exactBtn, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@MainActivity, 10f) })
+        }
+        col.addFull(c, topDp = 16f)
+        val schedules = Phase2Store.schedules(this)
+        if (schedules.isEmpty()) {
+            val empty = card()
+            empty.addView(Ui.label(this, "No scheduled tasks yet.",
+                14f, Ui.SUB))
+            col.addFull(empty, topDp = 12f)
+        }
+        for (schedule in schedules) {
+            val sc = card()
+            sc.addView(Ui.label(this, schedule.label(), 15f, Ui.TEXT,
+                bold = true).apply { setLineSpacing(0f, 1.35f) })
+            sc.addView(Ui.label(this,
+                if (schedule.exact) "Exact alarm"
+                else "Inexact alarm (may run a few minutes late)",
+                12.5f, Ui.SUB).apply {
+                setPadding(0, Ui.dp(this@MainActivity, 6f), 0, 0)
+            })
+            val cancel = smallBtn("Cancel") {
+                Phase2Alarms.cancel(this, schedule)
+                Phase2Store.deleteSchedule(this, schedule.id)
+                Toast.makeText(this, "Schedule cancelled",
+                    Toast.LENGTH_SHORT).show()
+                showSchedules()
+            }
+            sc.addView(cancel, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@MainActivity, 10f) })
+            col.addFull(sc, topDp = 12f)
+        }
+        setContentView(screen(col))
+    }
+
+    private fun showPhase2Settings() {
+        currentScreen = "phase2settings"
+        val col = column()
+        featureHeader(col, "Learned data & voice",
+            "What is learned on this phone, and how voice starts.")
+        val mapCard = card()
+        mapCard.addView(Ui.label(this, "App maps", 16f, Ui.TEXT,
+            bold = true))
+        mapCard.addView(Ui.label(this,
+            Phase2Store.appMapCount(this).toString() +
+                " learned element locations. Only element labels, " +
+                "descriptions and relative positions are stored on this " +
+                "phone — never message or screen content. Learned spots " +
+                "are verified on the live screen before any tap and " +
+                "forgotten when they move.", 13.5f, Ui.SUB).apply {
+            setPadding(0, Ui.dp(this@MainActivity, 8f), 0, 0)
+            setLineSpacing(0f, 1.35f)
+        })
+        var armed = false
+        val clearBtn = smallBtn("Clear learned data") { }
+        clearBtn.setOnClickListener {
+            if (!armed) {
+                armed = true
+                clearBtn.text = "Tap again to clear learned data"
+            } else {
+                Phase2Store.clearAppMap(this)
+                Toast.makeText(this, "Learned data cleared",
+                    Toast.LENGTH_SHORT).show()
+                showPhase2Settings()
+            }
+        }
+        mapCard.addView(clearBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@MainActivity, 12f) })
+        col.addFull(mapCard, topDp = 16f)
+
+        val voiceCard = card()
+        voiceCard.addView(Ui.label(this, "Push to talk (no wake word)",
+            16f, Ui.TEXT, bold = true))
+        voiceCard.addView(Ui.label(this, Phase2.WAKE_WORD_NOTE,
+            13.5f, Ui.SUB).apply {
+            setPadding(0, Ui.dp(this@MainActivity, 8f), 0, 0)
+            setLineSpacing(0f, 1.35f)
+        })
+        val talkBtn = smallBtn("Push to talk now") { onMic() }
+        voiceCard.addView(talkBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = Ui.dp(this@MainActivity, 12f) })
+        col.addFull(voiceCard, topDp = 12f)
+
+        val alarmCard = card()
+        alarmCard.addView(Ui.label(this, "Scheduled task alarms",
+            16f, Ui.TEXT, bold = true))
+        alarmCard.addView(Ui.label(this,
+            if (Phase2Alarms.canExact(this))
+                "Exact alarms allowed: scheduled tasks run on time."
+            else "Exact alarms not allowed: Android may run scheduled " +
+                "tasks a few minutes late.", 13.5f, Ui.SUB).apply {
+            setPadding(0, Ui.dp(this@MainActivity, 8f), 0, 0)
+            setLineSpacing(0f, 1.35f)
+        })
+        if (!Phase2Alarms.canExact(this)) {
+            val exactBtn = smallBtn("Allow exact alarms") {
+                runCatching {
+                    startActivity(Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:$packageName")))
+                }
+            }
+            alarmCard.addView(exactBtn, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@MainActivity, 10f) })
+        }
+        col.addFull(alarmCard, topDp = 12f)
+        setContentView(screen(col))
+    }
+
+    private fun showTasks() {
+        currentScreen = "tasks"
+        val col = column()
+        featureHeader(col, "Task log",
+            "Planner, executor and verifier steps for complex tasks. " +
+                "Stored only on this phone.")
+        val c = card()
+        val status = TaskEngine.statusJson()
+        c.addView(Ui.label(this,
+            "Phase: " + status.optString("phase") +
+                if (status.optString("goal").isNotEmpty())
+                    "\nGoal: " + status.optString("goal") else "",
+            14.5f, Ui.TEXT, bold = true))
+        val entries = TaskEngine.log()
+        c.addView(Ui.label(this,
+            if (entries.isEmpty()) "No task run yet in this session."
+            else entries.joinToString("\n") { "• " + it.text },
+            13f, Ui.SUB).apply {
+            setPadding(0, Ui.dp(this@MainActivity, 12f), 0, 0)
+            setLineSpacing(0f, 1.35f)
+        })
+        col.addFull(c, topDp = 16f)
+        val traces = Store.taskTraces(this)
+        if (traces.length() > 0) {
+            col.add(Ui.label(this, "RECENT TASKS", 11.5f, Ui.FAINT,
+                bold = true), topDp = 24f, gravity = Gravity.START)
+            val skillNameField = field("Skill name, e.g. morning routine")
+            col.addFull(skillNameField, topDp = 10f)
+            for (i in traces.length() - 1 downTo 0) {
+                val t = traces.optJSONObject(i) ?: continue
+                val tc = card()
+                tc.addView(Ui.label(this,
+                    (if (t.optBoolean("success")) "Done: " else "Stopped: ") +
+                        t.optString("goal"),
+                    13.5f, Ui.SUB).apply { setLineSpacing(0f, 1.35f) })
+                if (t.optBoolean("success")) {
+                    val save = smallBtn("Save as skill") {
+                        val name = skillNameField.text.toString().trim()
+                        if (name.isEmpty()) {
+                            Toast.makeText(this,
+                                "Type a skill name above first",
+                                Toast.LENGTH_SHORT).show()
+                        } else {
+                            val skill = Phase2Store.saveSkillFromTrace(
+                                this, name, t)
+                            Toast.makeText(this,
+                                if (skill != null)
+                                    "Saved skill: " + skill.name
+                                else "That skill name is invalid",
+                                Toast.LENGTH_LONG).show()
+                            if (skill != null) showSkills()
+                        }
+                    }
+                    tc.addView(save, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = Ui.dp(this@MainActivity, 10f) })
+                }
+                col.addFull(tc, topDp = 10f)
+            }
+        }
+        setContentView(screen(col))
     }
 
     // ---------- settings / privacy / about ----------
@@ -1527,7 +1992,14 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Starting session…", Toast.LENGTH_SHORT).show()
             requestNotifications()
             ClaudeForeground.start(this, stay = true)
-            handler.postDelayed({ startGeminiNow() }, 600)
+            handler.postDelayed(object : Runnable {
+                var left = 40
+                override fun run() {
+                    if (ClaudeForeground.active != null || --left <= 0)
+                        startGeminiNow()
+                    else handler.postDelayed(this, 50)
+                }
+            }, 50)
         } else {
             startGeminiNow()
         }
@@ -1556,15 +2028,23 @@ class MainActivity : Activity() {
     }
 
     private fun handleAutostart(intent: Intent?) {
-        if (intent?.getBooleanExtra("autostart", false) != true) return
-        intent.removeExtra("autostart")
-        if (ClaudeForeground.active != null) return
-        if (accessibilityOn()) {
-            requestNotifications()
-            ClaudeForeground.start(this, stay = true)
-        } else {
-            showPermissions(fromSetup = false)
+        val pushToTalk = intent?.getBooleanExtra("push_to_talk", false) == true
+        intent?.removeExtra("push_to_talk")
+        if (intent?.getBooleanExtra("autostart", false) != true) {
+            if (pushToTalk) onMic()
+            return
         }
+        intent.removeExtra("autostart")
+        if (ClaudeForeground.active == null) {
+            if (accessibilityOn()) {
+                requestNotifications()
+                ClaudeForeground.start(this, stay = true)
+            } else {
+                showPermissions(fromSetup = false)
+                return
+            }
+        }
+        if (pushToTalk) handler.postDelayed({ onMic() }, 250)
     }
 
     private fun onMic() {
@@ -1573,9 +2053,19 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
             return
         }
-        if (Voice.muted) {
-            Toast.makeText(this, "Microphone is muted", Toast.LENGTH_SHORT).show()
-            return
+        when (Phase2.pushToTalkAction(true, Voice.muted,
+                ClaudeForeground.active != null, Voice.listening)) {
+            Phase2.PttAction.MUTED -> {
+                Toast.makeText(this, "Microphone is muted",
+                    Toast.LENGTH_SHORT).show()
+                return
+            }
+            Phase2.PttAction.STOP_LISTENING -> {
+                Voice.stopListening()
+                refresh()
+                return
+            }
+            else -> Unit
         }
         if (ClaudeForeground.active == null) {
             if (!accessibilityOn()) {
@@ -1739,6 +2229,27 @@ class MainActivity : Activity() {
         val transcript = if (lines.isEmpty())
             "Tap Start Gemini Live, then speak."
         else lines.joinToString("\n")
+        // Complex-task progress.
+        val taskPhase = TaskEngine.phase
+        taskStatusView?.text = when (taskPhase) {
+            TaskEngine.Phase.IDLE -> ""
+            TaskEngine.Phase.PLANNING -> "Planning…"
+            TaskEngine.Phase.RUNNING ->
+                "Step ${TaskEngine.stepIndex}/${TaskEngine.stepTotal}: " +
+                    TaskEngine.currentStep
+            TaskEngine.Phase.AWAITING_CONFIRM ->
+                "Confirm: " + TaskEngine.confirmPrompt
+            TaskEngine.Phase.DONE -> "Done"
+            TaskEngine.Phase.FAILED -> TaskEngine.lastSummary
+            TaskEngine.Phase.CANCELLED -> "Cancelled"
+        }
+        taskLogView?.text = TaskEngine.log().takeLast(6)
+            .joinToString("\n") { "• " + it.text }
+        taskConfirmRow?.visibility =
+            if (taskPhase == TaskEngine.Phase.AWAITING_CONFIRM)
+                View.VISIBLE else View.GONE
+        taskStopBtn?.visibility =
+            if (TaskEngine.isRunning()) View.VISIBLE else View.GONE
         if (transcript != lastTranscriptText) {
             val first = lastTranscriptText == null
             lastTranscriptText = transcript

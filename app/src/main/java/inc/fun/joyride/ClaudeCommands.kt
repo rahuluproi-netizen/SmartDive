@@ -78,7 +78,9 @@ internal class ClaudeCommands(
         val action = command.optString("action", "").trim().lowercase(Locale.US)
         var locked = false
         try {
-            if (action != "status") {
+            // Task control must never queue behind a running task/step.
+            if (action !in setOf("status", "task_status",
+                    "complex_task_cancel", "complex_task_confirm")) {
                 locked = lock.tryLock(10, TimeUnit.SECONDS)
                 if (!locked) return fail("Previous command still running; try again")
             }
@@ -131,6 +133,18 @@ internal class ClaudeCommands(
         }
     }
 
+    /** Read-only observation without the dispatch lock, so the task
+     *  engine can walk the tree and capture a frame concurrently.
+     *  Input actions are refused here — guards/lock still apply. */
+    fun executeObservation(command: JSONObject): JSONObject {
+        val action = command.optString("action", "").trim()
+            .lowercase(Locale.US)
+        if (action !in setOf("ui_tree", "ui_compact", "screenshot"))
+            return fail("Observation path is read-only")
+        return runCatching { executeInternal(command, action) }
+            .getOrElse { fail(it.message ?: "observation failed") }
+    }
+
     private fun executeInternal(command: JSONObject, action: String): JSONObject {
         if (action.isEmpty()) return fail("Missing action")
         if (action == "status") return status()
@@ -155,7 +169,7 @@ internal class ClaudeCommands(
             "system_screenshot", "close_app", "open_settings", "search",
             "volume", "brightness", "qs_tile", "dismiss_notification",
             "shade_slider", "flashlight",
-            "sequence", "plan", "routine_run")
+            "sequence", "plan", "routine_run", "complex_task", "task_repeat")
         if (hooks.safetyPaused() && action in inputActions) {
             return fail("Safety hold active: input paused until safety_finished")
                 .put("error_type", "safety_hold")
@@ -385,6 +399,92 @@ internal class ClaudeCommands(
                 if (lang != null) FeatureStore.setCurrentLanguage(context, lang)
                 ok(action).put("language_override",
                     lang?.name?.lowercase(Locale.US) ?: "auto")
+            }
+            "complex_task" -> TaskEngine.start(context,
+                command.optString("goal").ifEmpty {
+                    command.optString("text") })
+            "complex_task_cancel" -> ok(action)
+                .put("cancelled", TaskEngine.cancel())
+            "complex_task_confirm" -> ok(action).put("accepted",
+                TaskEngine.confirm(command.optBoolean("approved", false)))
+            "task_status" -> TaskEngine.statusJson()
+            "skill_save" -> {
+                val skill = Phase2Store.saveSkillFromTrace(context,
+                    command.optString("name"))
+                if (skill == null) fail("No successful task to save, " +
+                    "or the skill name is invalid")
+                else ok(action).put("skill", skill.name)
+                    .put("goal", skill.goal)
+            }
+            "skill_run" -> {
+                val wanted = command.optString("name")
+                val skill = Phase2.matchSkillRun(wanted + " chalao",
+                    Phase2Store.skills(context))
+                    ?: Phase2Store.skills(context).firstOrNull {
+                        Phase2.normalize(it.name) ==
+                            Phase2.normalize(wanted) }
+                if (skill == null) fail("No skill named $wanted")
+                else Phase2Store.runSkill(context, skill)
+                    .put("skill", skill.name)
+            }
+            "skill_list" -> ok(action).put("skills", JSONArray().also { a ->
+                Phase2Store.skills(context).forEach { a.put(it.toJson()) } })
+            "schedule_create" -> {
+                val (schedule, error) = Phase2Store.createSchedule(
+                    context, command.optString("phrase")
+                        .ifEmpty { command.optString("goal") })
+                if (schedule == null) fail(error)
+                else ok(action).put("schedule", schedule.toJson())
+                    .put("label", schedule.label())
+                    .put("exact", schedule.exact)
+            }
+            "schedule_list" -> ok(action).put("schedules",
+                JSONArray().also { a -> Phase2Store.schedules(context)
+                    .forEach { a.put(it.toJson()) } })
+            "schedule_cancel" -> {
+                val id = command.optString("id")
+                val target = Phase2Store.schedules(context)
+                    .firstOrNull { it.id == id }
+                if (target != null) Phase2Alarms.cancel(context, target)
+                ok(action).put("cancelled",
+                    Phase2Store.deleteSchedule(context, id))
+            }
+            "app_map_status" -> ok(action)
+                .put("learned_elements", Phase2Store.appMapCount(context))
+            "app_map_clear" -> {
+                Phase2Store.clearAppMap(context)
+                ok(action).put("cleared", true)
+            }
+            "task_repeat" -> {
+                val last = Store.lastTaskGoal(context)
+                if (last == null) fail("No successful task to repeat yet")
+                else TaskEngine.start(context, last)
+            }
+            "element_index" -> {
+                val tree = uiTree(JSONObject().put("max_nodes", 250))
+                if (!tree.optBoolean("ok")) tree
+                else {
+                    val state = TaskPlan.screenState(
+                        tree.optString("package"),
+                        tree.optJSONArray("nodes") ?: JSONArray())
+                    ok(action).put("package", state.packageName)
+                        .put("elements", JSONArray().also { a ->
+                            state.elements.forEach { el ->
+                                a.put(JSONObject()
+                                    .put("index", el.index)
+                                    .put("label", el.label)
+                                    .put("role", el.role)
+                                    .put("center_x", el.centerX)
+                                    .put("center_y", el.centerY)
+                                    .put("clickable", el.clickable)
+                                    .put("editable", el.editable)
+                                    .put("checkable", el.checkable)
+                                    .put("checked", el.checked)
+                                    .put("scrollable", el.scrollable))
+                            } })
+                        .put("screen", state.elements
+                            .joinToString("\n") { it.line() })
+                }
             }
             "teach" -> {
                 val topic = command.optString("topic", "")
@@ -851,8 +951,9 @@ internal class ClaudeCommands(
                 return result.put("action", "find_click").put("scrolls_used", i)
             }
             if (i == maxScrolls) return result
+            val gen = Speed.ScreenEvents.generation()
             scroll(JSONObject().put("action", "scroll").put("direction", direction))
-            Thread.sleep(450)
+            Speed.ScreenEvents.awaitChange(gen, 350)
         }
         return fail("find_click failed")
     }
@@ -909,7 +1010,7 @@ internal class ClaudeCommands(
             }.getOrDefault(false)
         }
         if (!set) return false to false
-        Thread.sleep(60)
+        Thread.sleep(25)
         val pasted = paste()
         var restored = false
         if (TextEntryLogic.shouldRestoreClipboard(previousReadable, true)) {
@@ -933,9 +1034,16 @@ internal class ClaudeCommands(
         }
         val tap = JSONObject().put("action", "tap").put("x", x).put("y", y)
         tapAt(tap, 80)
-        Thread.sleep(300)
-        return ax.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: ax.rootInActiveWindow?.use { it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
+        val deadline = System.currentTimeMillis() + 300
+        while (true) {
+            val focused = ax.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: ax.rootInActiveWindow?.use {
+                    it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
+            if (focused != null ||
+                System.currentTimeMillis() >= deadline) return focused
+            Speed.ScreenEvents.awaitChange(
+                Speed.ScreenEvents.generation(), 50)
+        }
     }
 
     private inline fun <T> AccessibilityNodeInfo.use(block: (AccessibilityNodeInfo) -> T): T {
@@ -1181,6 +1289,8 @@ internal class ClaudeCommands(
             val bounds = Rect().also { node.getBoundsInScreen(it) }
             out.put(JSONObject()
                 .put("text", text)
+                .put("desc", if (node.isPassword) "" else
+                    node.contentDescription?.toString()?.trim().orEmpty())
                 .put("class", node.className?.toString() ?: "")
                 .put("package", node.packageName?.toString() ?: "")
                 .put("view_id", node.viewIdResourceName ?: "")
@@ -1190,6 +1300,7 @@ internal class ClaudeCommands(
                 .put("focused", node.isFocused)
                 .put("enabled", node.isEnabled)
                 .put("checkable", node.isCheckable)
+                .put("scrollable", node.isScrollable)
                 .put("checked", node.isChecked)
                 .put("password", node.isPassword))
         }
@@ -1211,6 +1322,8 @@ internal class ClaudeCommands(
             collectUi(root, nodes, maxNodes, includeAll, 0, budget)
             return ok("ui_tree")
                 .put("package", root.packageName?.toString() ?: "")
+                .put("screen_width", screen.width())
+                .put("screen_height", screen.height())
                 .put("nodes", nodes)
                 .put("node_count", nodes.length())
                 .put("traversal_truncated", budget.truncated)
@@ -1351,7 +1464,8 @@ internal class ClaudeCommands(
                     @Suppress("DEPRECATION") root.recycle()
                 }
             }
-            Thread.sleep(80)
+            Speed.ScreenEvents.awaitChange(
+                Speed.ScreenEvents.generation(), 80)
         }
         return fail("wait_for timed out: text=$text package=$pkg")
     }
@@ -1373,7 +1487,7 @@ internal class ClaudeCommands(
             result.put("generation", generation())
             results.put(result)
             if (command.optBoolean("human_pace", true) && i < commands.length() - 1) {
-                Thread.sleep(200)
+                Thread.sleep(60)
             }
             if (!result.optBoolean("ok") && stopOnError) {
                 return JSONObject()
@@ -1497,6 +1611,7 @@ internal class ClaudeCommands(
         val session = hooks.sessionState()
         for (key in session.keys()) out.put(key, session.get(key))
         runCatching { out.put("shade_debug", shadeDebug()) }
+        runCatching { out.put("task", TaskEngine.statusJson()) }
         out.put("last_crash", CrashCapture.summary(context))
         out.put("cursor_x", CursorBus.x.toInt())
         out.put("cursor_y", CursorBus.y.toInt())
@@ -1575,7 +1690,8 @@ internal class ClaudeCommands(
         val retry = JSONObject(command.toString())
             .put("exact", !command.optBoolean("exact", false))
             .put("_retried", true)
-        Thread.sleep(350)
+        Speed.ScreenEvents.awaitChange(
+            Speed.ScreenEvents.generation(), 150)
         val second = executeInternal(retry, action)
         return second.put("retried_once", true)
     }
@@ -1784,7 +1900,8 @@ internal class ClaudeCommands(
             val deadline = System.currentTimeMillis() + ms
             var k = SystemControl.ScreenKind.UNKNOWN
             while (System.currentTimeMillis() < deadline) {
-                Thread.sleep(180)
+                Speed.ScreenEvents.awaitChange(
+                    Speed.ScreenEvents.generation(), 90)
                 val snap = panelSnapshot() ?: continue
                 k = SystemControl.screenKind(snap.first,
                     snap.second.map { it.snap })
@@ -1861,7 +1978,7 @@ internal class ClaudeCommands(
                 .put("to_x", toX).put("to_y", toY)
                 .put("duration_ms", 460)
             if (!gestureApply("drag", params)) return null
-            Thread.sleep(220)
+            Thread.sleep(120)
             return JSONObject().put("left", bounds.left).put("top", bounds.top)
                 .put("right", bounds.right).put("bottom", bounds.bottom)
                 .put("vertical", vertical)
@@ -1999,17 +2116,28 @@ internal class ClaudeCommands(
                     return fail("Could not tap the '$tile' tile")
                         .put("error_type", "tile_tap_failed")
                 }
-                Thread.sleep(650)
-                // Verify against fresh panel state; bounded retry once.
-                val after = panelSnapshot()
+                // Verify against fresh panel state, polling on screen
+                // events and returning as soon as the tile flips
+                // (650ms ceiling preserved; bounded retry once).
                 var afterState: Boolean? = null
-                if (after != null) {
-                    val afterSnaps = after.second.map { it.snap }
-                    val afterIndex = SystemControl.bestTile(afterSnaps, tile)
-                    if (afterIndex >= 0) {
-                        afterState = SystemControl.tileState(afterSnaps[afterIndex])
+                val verifyDeadline = System.currentTimeMillis() + 650
+                while (true) {
+                    Speed.ScreenEvents.awaitChange(
+                        Speed.ScreenEvents.generation(), 90)
+                    val after = panelSnapshot()
+                    if (after != null) {
+                        val afterSnaps = after.second.map { it.snap }
+                        val afterIndex =
+                            SystemControl.bestTile(afterSnaps, tile)
+                        if (afterIndex >= 0) {
+                            afterState = SystemControl.tileState(
+                                afterSnaps[afterIndex])
+                        }
+                        recycleNodes(after.second)
                     }
-                    recycleNodes(after.second)
+                    if ((wantOn != null && afterState == wantOn) ||
+                        System.currentTimeMillis() >= verifyDeadline)
+                        break
                 }
                 val verified = afterState != null && wantOn != null &&
                     afterState == wantOn
@@ -2080,7 +2208,8 @@ internal class ClaudeCommands(
                     .put("duration_ms", 380)
                 done = gestureApply("drag", params)
             }
-            Thread.sleep(450)
+            Speed.ScreenEvents.awaitChange(
+                Speed.ScreenEvents.generation(), 250)
             logPlan("dismiss_notification", "shade", done)
             return if (done) ok("dismiss_notification")
                 .put("via", "shade").put("verified", true)
