@@ -1,9 +1,15 @@
-# Smart Dive
+<p align="center">
+  <img src="docs/banner.png" alt="Smart Dive — Talk to your phone. Watch the cursor do it." width="100%">
+</p>
 
-[![Release](https://img.shields.io/github/v/release/rahuluproi-netizen/SmartDive)](https://github.com/rahuluproi-netizen/SmartDive/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Android](https://img.shields.io/badge/Android-13%2B%20(API%2033)-3DDC84)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.3-7F52FF)
+<h1 align="center">Smart Dive</h1>
+
+<p align="center">
+  <a href="https://github.com/rahuluproi-netizen/SmartDive/releases/latest"><img src="https://img.shields.io/github/v/release/rahuluproi-netizen/SmartDive" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Android-13%2B%20(API%2033)-3DDC84" alt="Android 13+ (API 33)">
+  <img src="https://img.shields.io/badge/Kotlin-2.3-7F52FF" alt="Kotlin 2.3">
+</p>
 
 Talk to your phone and watch the cursor do it. Smart Dive is a voice
 phone-control app for Android: say what you want in English, Hindi, Hinglish or
@@ -15,6 +21,12 @@ It is free and dead-simple: install, paste your own free Gemini API key
 permissions, and tap **Start Gemini Live**. No account, no sign-in, no
 server of ours — your key is encrypted on your phone and talks only to
 Google.
+
+<p align="center">
+  <img src="docs/cursor-demo.gif" alt="Smart Dive cursor gliding to tap the Start button" width="480">
+  <br>
+  <sub>Cursor motion preview — Smart Dive glides to the target before tapping.</sub>
+</p>
 
 ## Install
 
